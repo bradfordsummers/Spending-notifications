@@ -181,7 +181,8 @@ def build_daily(transactions, today: date):
 
     # Bucket by purchase date. Banks report charges on a delay, so "yesterday"
     # may be incomplete at send time -- an accepted tradeoff.
-    yday_spend = spend(t for t in transactions if txn_date(t) == yesterday)
+    yday = [t for t in transactions if is_purchase(t) and txn_date(t) == yesterday]
+    yday_spend = spend(yday)
     mtd_spend = spend(t for t in transactions if first_of_month <= txn_date(t) <= today)
 
     budget = config.MONTHLY_BUDGET
@@ -201,7 +202,16 @@ def build_daily(transactions, today: date):
     lines.append(f"{pct:.0f}% of ${budget:,.0f} budget")
     lines.append(f"This month: ${mtd_spend:,.0f}")
     lines.append(f"Yesterday: ${yday_spend:,.2f}")
+    # Each of yesterday's purchases, biggest first. Capped so a busy day
+    # can't push the text past Twilio's 1,600-character limit.
+    ranked = top_purchases(yday, len(yday))
+    lines += _purchase_lines(ranked[:_DAILY_MAX_ITEMS])
+    if len(ranked) > _DAILY_MAX_ITEMS:
+        lines.append(f"+{len(ranked) - _DAILY_MAX_ITEMS} more")
     return "Spending", "\n".join(lines)
+
+
+_DAILY_MAX_ITEMS = 25
 
 
 # --- weekly (Mondays) -----------------------------------------------------
