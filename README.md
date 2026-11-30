@@ -54,11 +54,17 @@ the run and gets retried instead of being logged as "queued". Stdlib only, no
 SDK. Email-to-text via Gmail SMTP still works as a fallback (Verizon
 `@vtext.com` bounces since Nov 2026; T-Mobile `@tmomail.net` still delivers).
 
-**Send window, not exact hour.** GitHub cron fires 30–90 min late and sometimes
-drops runs. So: five cron slots across the morning, each run sends only if the
-*local* hour is in `[DELIVERY_HOUR, +DELIVERY_WINDOW_HOURS)` (08:00–11:59), and
-the first successful send writes `.sent-marker`, cached per-day, so backstop runs
-skip. Fixes an earlier bug where exact-hour matching silently sent nothing.
+**Arrives at 08:30 via Twilio's scheduler.** GitHub cron runs hours late
+(5�7h observed) and sometimes drops runs, so it can't hit a time of day. The
+workflow runs hourly overnight (Pacific); the first run to get going builds
+the report and creates the Twilio message with `ScheduleType=fixed` and
+`SendAt` = today's `DELIVERY_TIME` (default `08:30`, override with a
+`DELIVERY_TIME` repo variable). It then writes `.sent-marker`, cached per day,
+so the later runs skip. A run that only starts within 15 min of, or after, the
+delivery time sends right away (until `DELIVERY_WINDOW_HOURS` past it). A
+scheduled text's carrier result isn't known until 08:30, so check Twilio's
+message log if one ever doesn't arrive. On the 2nd the monthly email goes out
+when the run happens (overnight); only the text waits for 08:30.
 
 **Logs are public, so reports aren't printed in CI.** The repo is public (needed
 for the GitHub Pages opt-in site the A2P campaign points at), so Actions logs
@@ -66,7 +72,7 @@ are too. Scheduled runs only log "sent" lines with masked recipients. To see a
 report on real data, run the workflow by hand with `dry_run` and `preview_key`
 (a base64 RSA public key): the output is printed encrypted to that key. Digits
 in it are swapped for symbols because GitHub masks any text equal to a secret,
-and `DELIVERY_HOUR` is `8`. Decrypt with the private key: `tr '~!@#%^&*_-'
+and a one-digit secret would mangle the base64. Decrypt with the private key: `tr '~!@#%^&*_-'
 '0-9' | base64 -d`, then `openssl pkeyutl -decrypt` for the AES key and
 `openssl enc -d -aes-256-cbc -pbkdf2` for the body.
 

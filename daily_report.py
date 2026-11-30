@@ -82,23 +82,39 @@ def fetch_start(report: str, today: date) -> date:
     return min(first_of_month, today - timedelta(days=1))
 
 
+# Twilio only accepts a scheduled send at least 15 minutes out.
+_MIN_SCHEDULE_LEAD = timedelta(minutes=16)
+
+
 def main():
     now_local = datetime.now(ZoneInfo(config.TIMEZONE))
     today = now_local.date()
 
-    # Send on ANY run inside the local send window, not only when the hour
-    # matches exactly: GitHub fires cron jobs late. The workflow's once-per-day
-    # cache guard stops the backstop runs from sending a duplicate.
-    window_end = config.DELIVERY_HOUR + config.DELIVERY_WINDOW_HOURS
-    if not (config.FORCE_SEND or config.DRY_RUN) and not (
-        config.DELIVERY_HOUR <= now_local.hour < window_end
-    ):
-        print(
-            f"Local time is {now_local:%H:%M} {config.TIMEZONE}; outside the "
-            f"{config.DELIVERY_HOUR:02d}:00-{window_end:02d}:00 send window. "
-            f"Skipping (set FORCE_SEND=1 to override)."
-        )
-        return
+    # GitHub fires cron jobs hours late, so the workflow runs overnight. A run
+    # before the delivery time schedules the text with Twilio for exactly that
+    # time; a run after it (until the window closes) sends right away. The
+    # workflow's once-per-day cache guard stops later runs from duplicating it.
+    send_at = now_local.replace(hour=config.DELIVERY_HOUR,
+                                minute=config.DELIVERY_MINUTE,
+                                second=0, microsecond=0)
+    window_end = send_at + timedelta(hours=config.DELIVERY_WINDOW_HOURS)
+    schedule_for = None
+    if not (config.FORCE_SEND or config.DRY_RUN):
+        can_schedule = config.DELIVERY_CHANNEL == "twilio"
+        if can_schedule and now_local <= send_at - _MIN_SCHEDULE_LEAD:
+            schedule_for = send_at
+        elif not (send_at <= now_local < window_end) and not (
+            can_schedule and now_local < send_at
+        ):
+            print(
+                f"Local time is {now_local:%H:%M} {config.TIMEZONE}; outside "
+                f"the send window ({send_at:%H:%M}-{window_end:%H:%M}"
+                f"{', or schedule before then' if can_schedule else ''}). "
+                f"Skipping (set FORCE_SEND=1 to override)."
+            )
+            return
+        # Twilio channel, less than ~16 min before the delivery time: too
+        # close to schedule, so it just sends now (a few minutes early).
 
     report = pick_report(today)
     client = make_client()
@@ -143,8 +159,9 @@ def main():
         print(f"No recipients set for channel '{config.DELIVERY_CHANNEL}' - nothing sent.")
         return
     else:
-        send_sms(body, subject)
-        print(f"Sent {report} report to {len(recipients())} recipient(s) via {config.DELIVERY_CHANNEL}.")
+        send_sms(body, subject, send_at=schedule_for)
+        verb = f"Scheduled for {schedule_for:%H:%M}" if schedule_for else "Sent"
+        print(f"{verb}: {report} report to {len(recipients())} recipient(s) via {config.DELIVERY_CHANNEL}.")
 
     email_failed = False
     if email and config.REPORT_EMAIL_TO:

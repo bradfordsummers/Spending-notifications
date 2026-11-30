@@ -1,22 +1,16 @@
 name: Daily spending report
 
 on:
-  # GitHub cron is in UTC and does NOT adjust for daylight saving time, AND it
-  # runs jobs late (often 30-90 min) or drops them entirely when the top of the
-  # hour is busy. So we fire several times off the hour across the morning and
-  # let daily_report.py + a once-per-day cache guard sort out a single send:
-  #   - It only sends within the local morning window (08:00-11:59 by default),
-  #     so DST and early UTC slots are handled automatically.
-  #   - The first run that actually sends writes a cached marker; later
-  #     "backstop" runs see it and skip, so you get exactly one text.
-  # 8:20 AM Pacific is 15:20 UTC (summer, PDT) / 16:20 UTC (winter, PST); the
-  # :50 and later-hour entries are backstops in case an earlier slot is dropped.
+  # GitHub cron is in UTC, ignores daylight saving time, and runs jobs HOURS
+  # late (5-7h observed). So the job runs overnight, Pacific time, and hands
+  # the text to Twilio's scheduler to deliver at DELIVERY_TIME (08:30 local by
+  # default). A once-per-day cache guard means only the first run to get going
+  # does anything; the rest skip in seconds. If every overnight run is late
+  # past ~08:14, the first one to fire sends right away instead.
+  #   45 8-16 UTC = 00:45-08:45 PST / 01:45-09:45 PDT, hourly; 18:45 = backstop.
   schedule:
-    - cron: "20 15 * * *"   # 08:20 PDT / 07:20 PST
-    - cron: "50 15 * * *"   # 08:50 PDT / 07:50 PST
-    - cron: "20 16 * * *"   # 09:20 PDT / 08:20 PST
-    - cron: "50 16 * * *"   # 09:50 PDT / 08:50 PST
-    - cron: "20 17 * * *"   # 10:20 PDT / 09:20 PST
+    - cron: "45 8-16 * * *"
+    - cron: "45 18 * * *"
   # Lets you run it by hand from the Actions tab (sends immediately, and does
   # not touch the daily dedupe marker so it won't suppress the morning send).
   workflow_dispatch:
@@ -42,6 +36,12 @@ on:
         description: "Base64 RSA public key. A dry run's output is encrypted to it, since this repo's logs are public."
         type: string
         default: ""
+
+# Never two runs at once (delayed runs can bunch up), so the dedupe marker
+# from one run is always visible to the next.
+concurrency:
+  group: spending-report
+  cancel-in-progress: false
 
 jobs:
   report:
@@ -94,9 +94,9 @@ jobs:
           EMAIL_ONLY: ${{ inputs.email_only && '1' || '0' }}
           MONTHLY_BUDGET: ${{ secrets.MONTHLY_BUDGET }}
           TIMEZONE: ${{ secrets.TIMEZONE }}
-          DELIVERY_HOUR: ${{ secrets.DELIVERY_HOUR }}
-          # Scheduled runs write this marker on a successful send so the
-          # backstop runs skip. Manual runs force-send and skip the marker.
+          DELIVERY_TIME: ${{ vars.DELIVERY_TIME }}
+          # Scheduled runs write this marker once the text is sent or handed
+          # to Twilio's scheduler, so the later runs skip. Manual runs force-send and skip the marker.
           SENT_MARKER_FILE: .sent-marker
           FORCE_SEND: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
         run: |
@@ -109,7 +109,7 @@ jobs:
             echo "$PREVIEW_KEY" | base64 -d > pub.pem
             openssl rand -hex 32 > k.txt
             # Digits are swapped for symbols: GitHub masks any text equal to a
-            # secret (DELIVERY_HOUR is "8"), which would corrupt the base64.
+            # secret (e.g. a one-digit one), which would corrupt the base64.
             echo "PREVIEW_KEY_ENC=$(openssl pkeyutl -encrypt -pubin -inkey pub.pem -in k.txt | base64 -w0 | tr '0-9' '~!@#%^&*_-')"
             echo "PREVIEW_BODY_ENC=$(openssl enc -aes-256-cbc -pbkdf2 -salt -in preview.txt -pass file:k.txt | base64 -w0 | tr '0-9' '~!@#%^&*_-')"
             rm -f preview.txt k.txt

@@ -14,6 +14,7 @@ import json
 import smtplib
 import ssl
 import time
+from datetime import timezone
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,10 +35,12 @@ def recipients() -> list[str]:
     return config.SMS_GATEWAYS
 
 
-def send_sms(body: str, subject: str = "") -> None:
+def send_sms(body: str, subject: str = "", send_at=None) -> None:
+    """send_at: an aware datetime to have Twilio deliver it then (Twilio
+    channel only, 15 min to 35 days out). None = send now."""
     if config.DELIVERY_CHANNEL == "twilio":
         _check_twilio_config()
-        send_one = lambda to: _send_twilio(to, subject, body)  # noqa: E731
+        send_one = lambda to: _send_twilio(to, subject, body, send_at)  # noqa: E731
     else:
         _check_email_config()
         context = ssl.create_default_context()
@@ -140,17 +143,23 @@ _STATUS_TIMEOUT_SECONDS = 60
 _STATUS_POLL_SECONDS = 5
 
 
-def _send_twilio(to_number, subject, body) -> bool:
+def _send_twilio(to_number, subject, body, send_at=None) -> bool:
     """Send through the Messaging Service tied to the A2P campaign, then wait
     for the carrier result. SMS has no subject, so the first line is the
     program name (matches the sample messages registered with the campaign)."""
     text = f"{config.SMS_PROGRAM_NAME}\n{body.lstrip(chr(10))}"
     base = f"https://api.twilio.com/2010-04-01/Accounts/{config.TWILIO_ACCOUNT_SID}"
-    data = urllib.parse.urlencode({
+    params = {
         "To": to_number,
         "MessagingServiceSid": config.TWILIO_MESSAGING_SERVICE_SID,
         "Body": text,
-    }).encode()
+    }
+    if send_at is not None:
+        # Twilio's own scheduler delivers it at send_at; GitHub's cron is
+        # too unreliable to hit a time of day.
+        params["ScheduleType"] = "fixed"
+        params["SendAt"] = send_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    data = urllib.parse.urlencode(params).encode()
 
     def attempt():
         try:
@@ -164,6 +173,13 @@ def _send_twilio(to_number, subject, body) -> bool:
             raise RuntimeError(f"HTTP {e.code}: {detail}") from e
 
         sid = msg.get("sid", "?")
+        if send_at is not None:
+            if msg.get("status") != "scheduled":
+                raise _NoRetry(f"expected 'scheduled', got '{msg.get('status')}' ({sid})")
+            # The carrier result only exists after delivery time; check the
+            # Twilio console's message log if a text ever doesn't arrive.
+            print(f"  .. {_mask(to_number)}: scheduled ({sid})")
+            return
         print(f"  .. {_mask(to_number)}: queued ({sid})")
         status, error = _wait_for_final_status(f"{base}/Messages/{sid}.json", msg)
         if status in ("undelivered", "failed"):

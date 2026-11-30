@@ -64,16 +64,16 @@ SMS_PROGRAM_NAME = "Spending Notifications"
 # hits a separate debit card this tool doesn't track. So the card goal is $6,600.
 MONTHLY_BUDGET = float(os.environ.get("MONTHLY_BUDGET", "6600"))
 TIMEZONE = os.environ.get("TIMEZONE", "America/Los_Angeles")
-# The local hour the report should go out. The workflow fires a few times
-# around this time in UTC; daily_report.py checks the local hour so DST never
-# shifts it and a late run still counts.
-DELIVERY_HOUR = int(os.environ.get("DELIVERY_HOUR", "8"))
-# How many hours past DELIVERY_HOUR we'll still send. GitHub frequently runs
-# scheduled jobs HOURS late (observed 4-5h), which pushed every run past a narrow
-# window so nothing sent. A wide window means the first run to fire that day still
-# delivers (the per-day .sent-marker keeps it to one text). 14 => 08:00-21:59
-# local: sends in the morning when GitHub is on time, otherwise later that day.
-DELIVERY_WINDOW_HOURS = int(os.environ.get("DELIVERY_WINDOW_HOURS", "14"))
+# Local time (HH:MM) the text should arrive. GitHub runs scheduled jobs hours
+# late (observed 5-7h), so the workflow runs overnight instead and, with
+# Twilio, hands the text to Twilio's scheduler to deliver at exactly this time.
+# A run that only gets going after this time sends right away instead.
+DELIVERY_TIME = os.environ.get("DELIVERY_TIME") or "08:30"
+_h, _m = DELIVERY_TIME.split(":")
+DELIVERY_HOUR, DELIVERY_MINUTE = int(_h), int(_m)
+# How many hours past DELIVERY_TIME a late run will still send (so a badly
+# delayed day still gets its text, the per-day .sent-marker keeps it to one).
+DELIVERY_WINDOW_HOURS = int(os.environ.get("DELIVERY_WINDOW_HOURS", "13"))
 # Comma-separated addresses that get the detailed monthly report email
 # (sent from EMAIL_FROM on the 2nd). Empty = no email.
 REPORT_EMAIL_TO = [
