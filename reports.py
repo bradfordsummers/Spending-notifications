@@ -198,7 +198,7 @@ def build_daily(transactions, today: date):
         lines.append(f"${remaining:,.0f} left")
     else:
         lines.append(f"${-remaining:,.0f} over budget")
-    lines.append(f"{days_left} days to go")
+    lines.append(f"{days_left} day{'' if days_left == 1 else 's'} to go")
     lines.append(f"{pct:.0f}% of ${budget:,.0f} budget")
     lines.append(f"This month: ${mtd_spend:,.0f}")
     lines.append(f"Yesterday: ${yday_spend:,.2f}")
