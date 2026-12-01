@@ -193,7 +193,7 @@ def build_daily(transactions, today: date):
 
     # The subject is the "/ ... /" title on email-to-SMS; Twilio texts use the
     # program name instead. Blank first line puts a break under that title.
-    days = f"{days_left} day{'' if days_left == 1 else 's'} left"
+    days = f"{days_left} day{'' if days_left == 1 else 's'} to go"
     status = (f"${remaining:,.0f} left" if remaining >= 0
               else f"${-remaining:,.0f} over")
     lines = [
