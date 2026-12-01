@@ -193,19 +193,19 @@ def build_daily(transactions, today: date):
 
     # The subject is the "/ ... /" title on email-to-SMS; Twilio texts use the
     # program name instead. Blank first line puts a break under that title.
-    lines = [""]
-    if remaining >= 0:
-        lines.append(f"${remaining:,.0f} left")
-    else:
-        lines.append(f"${-remaining:,.0f} over budget")
-    lines.append(f"{days_left} day{'' if days_left == 1 else 's'} to go")
-    lines.append(f"{pct:.0f}% of ${budget:,.0f} budget")
-    lines.append(f"This month: ${mtd_spend:,.0f}")
-    lines.append(f"Yesterday: ${yday_spend:,.2f}")
+    days = f"{days_left} day{'' if days_left == 1 else 's'} left"
+    status = (f"${remaining:,.0f} left" if remaining >= 0
+              else f"${-remaining:,.0f} over")
+    lines = [
+        "",
+        f"${mtd_spend:,.0f} of ${budget:,.0f} ({pct:.0f}%)",
+        f"{status}, {days}",
+        f"Yesterday: ${yday_spend:,.2f}",
+    ]
     # Each of yesterday's purchases, biggest first. Capped so a busy day
     # can't push the text past Twilio's 1,600-character limit.
     ranked = top_purchases(yday, len(yday))
-    lines += _purchase_lines(ranked[:_DAILY_MAX_ITEMS])
+    lines += [f"- {line}" for line in _purchase_lines(ranked[:_DAILY_MAX_ITEMS])]
     if len(ranked) > _DAILY_MAX_ITEMS:
         lines.append(f"+{len(ranked) - _DAILY_MAX_ITEMS} more")
     return "Spending", "\n".join(lines)
