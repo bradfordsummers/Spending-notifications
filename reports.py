@@ -143,6 +143,8 @@ def top_by_spend(purchases, n):
 
 
 def _span(start: date, end: date) -> str:
+    if start == end:
+        return f"{start:%b} {start.day}"
     if start.month == end.month:
         return f"{start:%b} {start.day}-{end.day}"
     return f"{start:%b} {start.day}-{end:%b} {end.day}"
