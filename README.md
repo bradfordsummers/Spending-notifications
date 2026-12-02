@@ -8,6 +8,7 @@ card vs a **$6,600/month** card budget. Live since 2026-07-22.
 | Most days | Short daily: money left, days to go, % of budget, month total, yesterday |
 | Mondays | Weekly: last Mon-Sun total and its % of the monthly budget, month-to-date %, top 10 purchases, top 10 vendors by visits |
 | The 2nd | Monthly: last month vs budget, top 10 purchases, top 10 vendors. Plus a detailed HTML email with a CSV of every transaction to `REPORT_EMAIL_TO` |
+| The 16th | That day's usual text, plus the same detailed email for the 1st-15th, compared with the 1st-15th of last month |
 
 The 2nd, not the 1st, because BoA data lands about a day late. One text per
 day either way (the A2P campaign registers ~1 msg/day, no links).
@@ -28,7 +29,7 @@ Yesterday: $247.83
 | File | Purpose |
 |------|---------|
 | `daily_report.py` | The job: pick today's report, fetch, send. Entry point. |
-| `reports.py` | Spend rules and the daily/weekly/monthly text + monthly email builders. |
+| `reports.py` | Spend rules and the daily/weekly/monthly text + monthly and mid-month email builders. |
 | `notify.py` | Delivery. Only file that knows about channels. |
 | `config.py` | Env vars (`.env` locally, repo Secrets in CI). |
 | `plaid_client.py` | Builds the Plaid API client. |
@@ -63,7 +64,7 @@ the report and creates the Twilio message with `ScheduleType=fixed` and
 so the later runs skip. A run that only starts within 15 min of, or after, the
 delivery time sends right away (until `DELIVERY_WINDOW_HOURS` past it). A
 scheduled text's carrier result isn't known until 08:30, so check Twilio's
-message log if one ever doesn't arrive. On the 2nd the monthly email goes out
+message log if one ever doesn't arrive. On the 2nd and 16th the email goes out
 when the run happens (overnight); only the text waits for 08:30.
 
 **Logs are public, so reports aren't printed in CI.** The repo is public (needed

@@ -81,6 +81,8 @@ REPORT_EMAIL_TO = [
 ]
 # Force a report type: "daily", "weekly" or "monthly". Empty/"auto" = by date.
 REPORT = (os.environ.get("REPORT") or "auto").strip().lower()
+# YYYY-MM-DD: build reports as if today were this date (dry-run testing).
+AS_OF = (os.environ.get("AS_OF") or "").strip()
 # If "1", build the report and print it instead of sending anything.
 DRY_RUN = os.environ.get("DRY_RUN", "0") == "1"
 # If "1", send only the monthly email, no text (manual tests).

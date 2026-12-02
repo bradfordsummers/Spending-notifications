@@ -2,6 +2,7 @@
 
 Which report goes out depends on the date (one text per day either way):
   the 2nd of the month -> monthly summary text + detailed report by email
+  the 16th             -> usual text + detailed 1st-15th report by email
   Mondays              -> weekly summary
   every other day      -> the short daily
 
@@ -61,8 +62,11 @@ def _mark_sent(today: date) -> None:
 
 
 def pick_report(today: date) -> str:
+    """Which TEXT goes out today."""
     if config.REPORT in ("daily", "weekly", "monthly"):
         return config.REPORT
+    if config.REPORT == "midmonth":
+        return "daily"
     if today.day == 2:
         # The 2nd, not the 1st: BoA data lands about a day late, so on the 1st
         # the last day of the month is often still missing.
@@ -72,8 +76,21 @@ def pick_report(today: date) -> str:
     return "daily"
 
 
+def pick_email(report: str, today: date):
+    """Which detailed EMAIL goes out today, if any: last month's on the 2nd
+    (with the monthly text), the 1st-15th on the 16th (alongside that day's
+    usual text)."""
+    if report == "monthly":
+        return "monthly"
+    if config.REPORT == "midmonth" or (config.REPORT == "auto" and today.day == 16):
+        return "midmonth"
+    return None
+
+
 def fetch_start(report: str, today: date) -> date:
     first_of_month = today.replace(day=1)
+    if pick_email(report, today) == "midmonth":
+        return reports.prev_month(today)[0]
     if report == "monthly":
         # Last month plus the month before it, for the comparison.
         return reports.prev_month(reports.prev_month(today)[0])[0]
@@ -89,6 +106,9 @@ _MIN_SCHEDULE_LEAD = timedelta(minutes=16)
 def main():
     now_local = datetime.now(ZoneInfo(config.TIMEZONE))
     today = now_local.date()
+    if config.AS_OF:
+        # Testing only (dry runs): build the reports as if it were this date.
+        today = date.fromisoformat(config.AS_OF)
 
     # GitHub fires cron jobs hours late, so the workflow runs overnight. A run
     # before the delivery time schedules the text with Twilio for exactly that
@@ -120,7 +140,10 @@ def main():
     client = make_client()
     transactions = fetch_transactions(client, fetch_start(report, today), today)
 
+    email_kind = pick_email(report, today)
     email = None
+    if email_kind == "midmonth":
+        email = reports.build_midmonth_email(transactions, today)
     if report == "monthly":
         email = reports.build_monthly_email(transactions, today)
         subject, body = reports.build_monthly_text(
@@ -169,9 +192,9 @@ def main():
         try:
             send_email(config.REPORT_EMAIL_TO, e_subject, e_text, e_html,
                        [(csv_name, csv_bytes, "text", "csv")])
-            print(f"Emailed monthly report to {len(config.REPORT_EMAIL_TO)} address(es).")
+            print(f"Emailed {email_kind} report to {len(config.REPORT_EMAIL_TO)} address(es).")
         except Exception as e:  # noqa: BLE001 - text already went out
-            print(f"!! Monthly report email failed: {e}")
+            print(f"!! {email_kind} report email failed: {e}")
             email_failed = True
 
     # Mark the day done so the backstop runs skip (even if only the email

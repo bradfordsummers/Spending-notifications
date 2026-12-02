@@ -274,11 +274,34 @@ def build_monthly_text(transactions, today: date, emailed: bool):
 
 
 def build_monthly_email(transactions, today: date):
-    """The detailed monthly report. Returns (subject, text, html, csv_bytes,
-    csv_filename). `transactions` must reach back to the month before last so
-    the report can compare against it."""
+    """The detailed report for last month (sent on the 2nd). Returns (subject,
+    text, html, csv_bytes, csv_filename). `transactions` must reach back to the
+    month before last so the report can compare against it."""
     start, end = prev_month(today)
     pstart, pend = prev_month(start)
+    return _build_email(transactions, start, end, pstart, pend,
+                        label=f"{start:%B %Y}", prior_label=f"{pstart:%B}",
+                        vs="Vs last month", partial=False,
+                        filename=f"transactions-{start:%Y-%m}.csv")
+
+
+def build_midmonth_email(transactions, today: date):
+    """The same detailed report for the 1st-15th of this month (sent on the
+    16th), compared with the 1st-15th of last month. `transactions` must reach
+    back to the 1st of last month."""
+    start = today.replace(day=1)
+    end = start.replace(day=15)
+    pstart = prev_month(today)[0]
+    pend = pstart.replace(day=15)
+    return _build_email(transactions, start, end, pstart, pend,
+                        label=f"{start:%B} 1-15, {start:%Y}",
+                        prior_label=f"{pstart:%B} 1-15", vs="Vs last month",
+                        partial=True,
+                        filename=f"transactions-{start:%Y-%m}-01-to-15.csv")
+
+
+def _build_email(transactions, start, end, pstart, pend, *, label, prior_label,
+                 vs, partial, filename):
     in_month = [t for t in transactions if start <= txn_date(t) <= end]
     month = [t for t in in_month if is_purchase(t)]
     prior_total = spend(purchases_between(transactions, pstart, pend))
@@ -312,18 +335,21 @@ def build_monthly_email(transactions, today: date):
     by_spend = top_by_spend(month, 15)
     frequent = most_frequent(month, 15)
 
-    label = f"{start:%B %Y}"
     subject = f"Spending report: {label}"
-    standing = f"${diff:,.2f} under budget" if diff >= 0 else f"${-diff:,.2f} over budget"
+    if partial:
+        standing = (f"${diff:,.2f} left for the rest of {start:%B}" if diff >= 0
+                    else f"${-diff:,.2f} over the month's budget already")
+    else:
+        standing = f"${diff:,.2f} under budget" if diff >= 0 else f"${-diff:,.2f} over budget"
     change = total - prior_total
     change_txt = (
-        f"{'up' if change >= 0 else 'down'} ${abs(change):,.2f} from {pstart:%B} (${prior_total:,.2f})"
+        f"{'up' if change >= 0 else 'down'} ${abs(change):,.2f} from {prior_label} (${prior_total:,.2f})"
     )
 
     headline = [
         ("Spent", f"${total:,.2f} of ${budget:,.0f} ({pct:.0f}%)"),
-        ("Result", standing),
-        ("Vs last month", change_txt),
+        ("So far" if partial else "Result", standing),
+        (vs, change_txt),
         ("Purchases", f"{len(month)} (average ${total / len(month):,.2f})" if month else "0"),
         ("Refunds/credits", f"${refunds:,.2f}"),
     ]
@@ -347,7 +373,6 @@ def build_monthly_email(transactions, today: date):
 
     csv_bytes = _transactions_csv(in_month)
     page = _html_report(label, headline, weeks, cats, total, top20, by_spend, frequent)
-    filename = f"transactions-{start:%Y-%m}.csv"
     return subject, "\n".join(text), page, csv_bytes, filename
 
 
@@ -422,7 +447,7 @@ def _html_report(label, headline, weeks, cats, total, top20, by_spend, frequent)
         table(["Vendor", "Purchases", "Spent"], [(e(v), c, f"${tot:,.2f}") for v, c, tot in by_spend]),
         h2("Most frequent vendors"),
         table(["Vendor", "Purchases", "Spent"], [(e(v), c, f"${tot:,.2f}") for v, c, tot in frequent]),
-        '<p style="font-size:13px;color:#666;margin-top:24px">Every transaction for the month, '
+        '<p style="font-size:13px;color:#666;margin-top:24px">Every transaction for the period, '
         'including payments and transfers that don\'t count as spending, is in the attached CSV. '
         'Purchases are dated by when they were made, so totals can differ slightly from the bank '
         'statement at month edges.</p>',

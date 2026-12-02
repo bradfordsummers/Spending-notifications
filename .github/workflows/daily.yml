@@ -20,18 +20,22 @@ on:
         type: boolean
         default: true
       report:
-        description: "Which report (auto = by date: monthly on the 2nd, weekly on Mondays)"
+        description: "Which report (auto = by date: monthly on the 2nd, weekly on Mondays, mid-month email on the 16th)"
         type: choice
-        options: [auto, daily, weekly, monthly]
+        options: [auto, daily, weekly, monthly, midmonth]
         default: auto
       dry_run:
         description: "Build the report but send nothing"
         type: boolean
         default: false
       email_only:
-        description: "Monthly email only, no text (for testing the email)"
+        description: "Monthly/mid-month email only, no text (for testing the email)"
         type: boolean
         default: false
+      as_of:
+        description: "Dry runs only: build the report as if today were this date (YYYY-MM-DD)"
+        type: string
+        default: ""
       preview_key:
         description: "Base64 RSA public key. A dry run's output is encrypted to it, since this repo's logs are public."
         type: string
@@ -91,6 +95,7 @@ jobs:
           REPORT: ${{ inputs.report || 'auto' }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           PREVIEW_KEY: ${{ inputs.preview_key }}
+          AS_OF: ${{ inputs.dry_run && inputs.as_of || '' }}
           EMAIL_ONLY: ${{ inputs.email_only && '1' || '0' }}
           MONTHLY_BUDGET: ${{ secrets.MONTHLY_BUDGET }}
           TIMEZONE: ${{ secrets.TIMEZONE }}
