@@ -1,16 +1,16 @@
 name: Daily spending report
 
 on:
-  # GitHub cron is in UTC, ignores daylight saving time, and runs jobs HOURS
-  # late (5-7h observed). So the job runs overnight, Pacific time, and hands
-  # the text to Twilio's scheduler to deliver at DELIVERY_TIME (08:30 local by
-  # default). A once-per-day cache guard means only the first run to get going
-  # does anything; the rest skip in seconds. If every overnight run is late
-  # past ~08:14, the first one to fire sends right away instead.
-  #   45 8-16 UTC = 00:45-08:45 PST / 01:45-09:45 PDT, hourly; 18:45 = backstop.
+  # GitHub cron is in UTC, ignores daylight saving time, runs jobs late and
+  # drops many of them. So the job tries every half hour from late morning
+  # Pacific; daily_report.py skips runs before BUILD_FROM (10:30, when the
+  # bank's data for yesterday is in), schedules the text with Twilio for
+  # DELIVERY_TIME (noon) if there's time, or sends right away if not. A
+  # once-per-day cache guard means only the first such run sends.
+  #   15,45 18-23 UTC = 10:15-15:45 PST / 11:15-16:45 PDT; 01:45 = backstop.
   schedule:
-    - cron: "45 8-16 * * *"
-    - cron: "45 18 * * *"
+    - cron: "15,45 18-23 * * *"
+    - cron: "45 1 * * *"
   # Lets you run it by hand from the Actions tab (sends immediately, and does
   # not touch the daily dedupe marker so it won't suppress the morning send).
   workflow_dispatch:

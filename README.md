@@ -55,17 +55,16 @@ the run and gets retried instead of being logged as "queued". Stdlib only, no
 SDK. Email-to-text via Gmail SMTP still works as a fallback (Verizon
 `@vtext.com` bounces since Nov 2026; T-Mobile `@tmomail.net` still delivers).
 
-**Arrives at 08:30 via Twilio's scheduler.** GitHub cron runs hours late
-(5–7h observed) and sometimes drops runs, so it can't hit a time of day. The
-workflow runs hourly overnight (Pacific); the first run to get going builds
-the report and creates the Twilio message with `ScheduleType=fixed` and
-`SendAt` = today's `DELIVERY_TIME` (default `08:30`, override with a
-`DELIVERY_TIME` repo variable). It then writes `.sent-marker`, cached per day,
-so the later runs skip. A run that only starts within 15 min of, or after, the
-delivery time sends right away (until `DELIVERY_WINDOW_HOURS` past it). A
-scheduled text's carrier result isn't known until 08:30, so check Twilio's
-message log if one ever doesn't arrive. On the 2nd and 16th the email goes out
-when the run happens (overnight); only the text waits for 08:30.
+**Arrives around noon.** The bank sends Plaid most of a day's charges
+sometime the next morning; texts built overnight (to arrive at 8:30) listed
+only one or two of yesterday's purchases. So the workflow tries every half
+hour from late morning, Pacific. Runs before `BUILD_FROM` (default `10:30`)
+skip. A run between that and ~15 min before `DELIVERY_TIME` (default `12:00`)
+creates the Twilio message with `ScheduleType=fixed` / `SendAt` so it arrives
+exactly at noon; a later run sends right away (until `DELIVERY_WINDOW_HOURS`
+past it). GitHub drops and delays many scheduled runs, so some days it will
+land in the afternoon. The first run to send writes `.sent-marker`, cached
+per day, so later runs skip.
 
 **Logs are public, so reports aren't printed in CI.** The repo is public (needed
 for the GitHub Pages opt-in site the A2P campaign points at), so Actions logs

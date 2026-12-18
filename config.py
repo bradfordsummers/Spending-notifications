@@ -64,16 +64,23 @@ SMS_PROGRAM_NAME = "Spending Notifications"
 # hits a separate debit card this tool doesn't track. So the card goal is $6,600.
 MONTHLY_BUDGET = float(os.environ.get("MONTHLY_BUDGET", "6600"))
 TIMEZONE = os.environ.get("TIMEZONE", "America/Los_Angeles")
-# Local time (HH:MM) the text should arrive. GitHub runs scheduled jobs hours
-# late (observed 5-7h), so the workflow runs overnight instead and, with
-# Twilio, hands the text to Twilio's scheduler to deliver at exactly this time.
-# A run that only gets going after this time sends right away instead.
-DELIVERY_TIME = os.environ.get("DELIVERY_TIME") or "08:30"
+# Local time (HH:MM) the text should arrive. Noon, not morning: the bank
+# sends Plaid most of a day's charges sometime the next morning, so a text
+# built overnight only listed one or two of "yesterday's" purchases.
+DELIVERY_TIME = os.environ.get("DELIVERY_TIME") or "12:00"
 _h, _m = DELIVERY_TIME.split(":")
 DELIVERY_HOUR, DELIVERY_MINUTE = int(_h), int(_m)
-# How many hours past DELIVERY_TIME a late run will still send (so a badly
-# delayed day still gets its text, the per-day .sent-marker keeps it to one).
-DELIVERY_WINDOW_HOURS = int(os.environ.get("DELIVERY_WINDOW_HOURS", "13"))
+# Don't build the report before this local time (fresh data matters more than
+# hitting the minute). A run between this and ~15 min before DELIVERY_TIME
+# hands the text to Twilio's scheduler for DELIVERY_TIME; a later run sends
+# right away.
+BUILD_FROM = os.environ.get("BUILD_FROM") or "10:30"
+_h, _m = BUILD_FROM.split(":")
+BUILD_FROM_HOUR, BUILD_FROM_MINUTE = int(_h), int(_m)
+# How many hours past DELIVERY_TIME a late run will still send (GitHub runs
+# scheduled jobs hours late and drops many; the per-day .sent-marker keeps it
+# to one text).
+DELIVERY_WINDOW_HOURS = int(os.environ.get("DELIVERY_WINDOW_HOURS", "10"))
 # Comma-separated addresses that get the detailed monthly report email
 # (sent from EMAIL_FROM on the 2nd). Empty = no email.
 REPORT_EMAIL_TO = [

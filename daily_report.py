@@ -110,16 +110,25 @@ def main():
         # Testing only (dry runs): build the reports as if it were this date.
         today = date.fromisoformat(config.AS_OF)
 
-    # GitHub fires cron jobs hours late, so the workflow runs overnight. A run
+    # GitHub fires cron jobs late (and drops many), so the workflow tries
+    # every half hour from late morning. A run from BUILD_FROM until ~15 min
     # before the delivery time schedules the text with Twilio for exactly that
-    # time; a run after it (until the window closes) sends right away. The
-    # workflow's once-per-day cache guard stops later runs from duplicating it.
+    # time; a later run (until the window closes) sends right away. Earlier
+    # runs skip: the bank's data for yesterday isn't in yet. The workflow's
+    # once-per-day cache guard stops later runs from duplicating it.
+    build_from = now_local.replace(hour=config.BUILD_FROM_HOUR,
+                                   minute=config.BUILD_FROM_MINUTE,
+                                   second=0, microsecond=0)
     send_at = now_local.replace(hour=config.DELIVERY_HOUR,
                                 minute=config.DELIVERY_MINUTE,
                                 second=0, microsecond=0)
     window_end = send_at + timedelta(hours=config.DELIVERY_WINDOW_HOURS)
     schedule_for = None
     if not (config.FORCE_SEND or config.DRY_RUN):
+        if now_local < build_from:
+            print(f"Local time is {now_local:%H:%M}; too early, yesterday's "
+                  f"charges aren't in yet (builds from {build_from:%H:%M}). Skipping.")
+            return
         can_schedule = config.DELIVERY_CHANNEL == "twilio"
         if can_schedule and now_local <= send_at - _MIN_SCHEDULE_LEAD:
             schedule_for = send_at
